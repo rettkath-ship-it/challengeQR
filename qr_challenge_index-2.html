@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QR Challenge</title>
+  <style>
+    body {
+      font-family: system-ui, sans-serif;
+      text-align: center;
+      padding: 2rem;
+      max-width: 500px;
+      margin: auto;
+    }
+    h1 { margin-bottom: 1rem; }
+    p { margin: 0.5rem 0; }
+    button { padding: 0.6rem 1rem; font-size: 1rem; margin-top: 1rem; }
+    #msg { font-weight: bold; margin-top: 1rem; }
+  </style>
+</head>
+<body>
+  <h1>QR Challenge</h1>
+  <p id="status">Initialisiere...</p>
+  <p id="msg"></p>
+
+  <script>
+    // ==================== CONFIG ====================
+    const BACKEND_ENDPOINT = 'https://script.google.com/macros/s/AKfycbxXfYFiicvILjoLd5IwU6SIOsKi0u-8THLLoX8Jw28Ld20chWFhSFIrp_dM3IjRs_XSDg/exec'; // z. B. https://script.google.com/macros/s/AKfycbxyz123/exec
+    const SECRET = 'mein-geheimer-token-93xK4';                   // muss im Backend und hier identisch sein
+    const LAST_SCANS_KEY = 'qr_last_scans';
+    const NAME_KEY = 'qr_name';
+    const ID_KEY = 'qr_device_id';
+    // ===============================================
+
+    function uuidv4() {
+      return ([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g, c =>
+        (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> (c / 4)).toString(16)
+      );
+    }
+
+    function getParam(name) {
+      return new URL(window.location.href).searchParams.get(name);
+    }
+
+    function getLastScans() {
+      return JSON.parse(localStorage.getItem(LAST_SCANS_KEY) || '{}');
+    }
+
+    function setLastScans(obj) {
+      localStorage.setItem(LAST_SCANS_KEY, JSON.stringify(obj));
+    }
+
+    async function sendScan(code, name, deviceId) {
+      const payload = {
+        deviceId,
+        name,
+        code,
+        timestamp: new Date().toISOString(),
+        secret: SECRET
+      };
+
+      try {
+        const res = await fetch(BACKEND_ENDPOINT, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload)
+        });
+        return await res.text();
+      } catch (err) {
+        return 'FEHLER: ' + err;
+      }
+    }
+
+    async function handleScan() {
+      let name = localStorage.getItem(NAME_KEY);
+      let deviceId = localStorage.getItem(ID_KEY);
+
+      if (!deviceId) {
+        deviceId = uuidv4();
+        localStorage.setItem(ID_KEY, deviceId);
+      }
+
+      if (!name) {
+        name = prompt('Bitte gib einmalig deinen Namen ein:');
+        if (!name) {
+          document.getElementById('msg').textContent = 'Name erforderlich, um Punkte zu sammeln.';
+          return;
+        }
+        localStorage.setItem(NAME_KEY, name);
+      }
+
+      const code = getParam('code') || 'UNKNOWN';
+      document.getElementById('status').textContent = `Hallo ${name}! Du scannst Code ${code}.`;
+
+      const lastScans = getLastScans();
+      const now = Date.now();
+      const last = lastScans[code] || 0;
+
+      if (now - last < 60000) {
+        const wait = Math.ceil((60000 - (now - last)) / 1000);
+        document.getElementById('msg').textContent = `Bitte warte ${wait}s, bevor du diesen Code erneut scannst.`;
+        return;
+      }
+
+      lastScans[code] = now;
+      setLastScans(lastScans);
+
+      document.getElementById('msg').textContent = 'Sende Scan...';
+      const response = await sendScan(code, name, deviceId);
+
+      if (response.includes('OK')) {
+        document.getElementById('msg').textContent = '✅ Scan gespeichert! +1 Punkt.';
+      } else {
+        document.getElementById('msg').textContent = '⚠️ Fehler beim Senden: ' + response;
+      }
+    }
+
+    window.addEventListener('load', () => {
+      const code = getParam('code');
+      if (code) handleScan();
+      else document.getElementById('status').textContent = 'Kein QR-Code erkannt. Öffne die Seite über einen QR-Code.';
+    });
+  </script>
+</body>
+</html>
